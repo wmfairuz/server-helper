@@ -5,6 +5,11 @@
 #   November: CVE-2026-129289 (FPM request smuggling via FastCGI connection reuse),
 #             CVE-2026-129474 (PHP 8.5 without php.ini), CVE-2026-115560 (session
 #             serializer mismatch) and 15 more
+#   December: CVE-2026-151070 (SQL injection with the gb18030 charset), CVE-2026-128988
+#             (shell escaping with legacy charsets), CVE-2026-150630 / CVE-2026-151113
+#             (Apache mod_php), CVE-2026-150691 (JIT), CVE-2024-8928 (temp files of
+#             aborted requests fill the disk), CVE-2026-150387 (FPM sample status page)
+#             and 8 more
 #
 # Usage:
 #   sudo ./check-php-up-2026.sh              # check only — makes no changes; reports where each
@@ -15,8 +20,9 @@
 #   Add -y to skip the confirmation prompt.
 # Every mode re-runs the check afterwards.
 #
-# Fixed upstream on 2026-11-19 in PHP 8.2.36 / 8.3.37 / 8.4.28 / 8.5.13 (October's
-# fixes came a month earlier in the previous releases), so every release up to the
+# December's fixes: PHP 8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1, 2026-12-17.
+# November's came in the previous releases (8.2.36 / 8.3.37 / 8.4.28 / 8.5.13 /
+# 8.6.0, 2026-11-19), October's a month before that. So every release up to the
 # ones below is vulnerable. PHP <= 8.1 has no upstream fix; only distro/vendor
 # backports (detected via the package changelog) count as patched.
 #
@@ -26,14 +32,19 @@
 #
 set -u
 
-CVES="Oct + Nov 2026"
-# Last releases without November's fixes; October's are one release earlier
-LAST_VULN_8_2="${LAST_VULN_8_2:-8.2.35}"
-LAST_VULN_8_3="${LAST_VULN_8_3:-8.3.36}"
-LAST_VULN_8_4="${LAST_VULN_8_4:-8.4.27}"
-LAST_VULN_8_5="${LAST_VULN_8_5:-8.5.12}"
+CVES="Oct + Nov + Dec 2026"
+# Last releases without December's fixes. Each of these has November's fixes
+# (8.6.0 came out with them); October's are one release earlier.
+LAST_VULN_8_2="${LAST_VULN_8_2:-8.2.36}"
+LAST_VULN_8_3="${LAST_VULN_8_3:-8.3.37}"
+LAST_VULN_8_4="${LAST_VULN_8_4:-8.4.28}"
+LAST_VULN_8_5="${LAST_VULN_8_5:-8.5.13}"
+LAST_VULN_8_6="${LAST_VULN_8_6:-8.6.0}"
 # A backport's changelog names these: every November build (Sury, Ubuntu, our
-# rebuilds) lists CVE-2026-129289; October-only builds list just 10961[89]
+# rebuilds) lists CVE-2026-129289; October-only builds list just 10961[89].
+# No December backport existed when this was written (2026-12-18), so a build
+# counts as having December's fixes if its changelog names any of the main ones.
+DEC_CVE_RE='CVE-2026-(128988|150630|150691|151070|151113)'
 NOV_CVE_RE='CVE-2026-129289'
 OCT_CVE_RE='CVE-2026-10961[89]'
 
@@ -49,7 +60,7 @@ for arg in "$@"; do
         --unmitigate) ACTION="unmitigate" ;;
         --upgrade)    ACTION="upgrade" ;;
         -y|--yes)     ASSUME_YES="yes" ;;
-        -h|--help)    sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help)    sed -n '2,/^# Exit codes/p' "$0"; exit 0 ;;
         *)            echo "Unknown option: $arg (see --help)"; exit 2 ;;
     esac
 done
@@ -105,28 +116,21 @@ apt_update_age() {
     [ -n "$newest" ] && echo $(( ($(date +%s) - newest) / 3600 ))
 }
 
-# Does the apt candidate of php<MM>-common name the CVEs in its changelog?
-# Builds that keep an old upstream version but carry November's fixes —
-# confirmed from their changelogs on 2026-11-21. Anything >= these (same
-# branch/source) is fixed.
+# Builds that keep an old upstream version but carry December's fixes, as
+# confirmed from their changelogs. Anything >= these (same branch/source) is
+# fixed. Empty for now: on 2026-12-18 neither Ubuntu nor Ondrej had published
+# one (the November entries were removed, since those builds lack December's
+# fixes). Add a line per build once its changelog names the December CVEs, e.g.
+#   8.3/Ubuntu) echo "8.3.6-0ubuntu0.24.04.15" ;;  # 24.04 noble-security
 known_fixed_build() {
     local src="$2"
     case "$src" in pfb-repo|pbb-repo) src="Ondrej" ;; esac   # rebuilds of Ondrej's sources
     case "$1/$src" in
-        8.1/Ubuntu) echo "8.1.2-1ubuntu2.29" ;;        # 22.04 jammy-security
-        8.3/Ubuntu) echo "8.3.6-0ubuntu0.24.04.14" ;;  # 24.04 noble-security
-        8.5/Ubuntu) echo "8.5.4-0ubuntu1.6" ;;         # 26.04 resolute-security
-        8.1/Ondrej) echo "8.1.34-13" ;;                # backport from 8.2.36
-        8.0/Ondrej) echo "1:8.0.30-30" ;;              # backport from 8.2.36
-        7.4/Ondrej) echo "1:7.4.33-36" ;;              # backport from 8.2.36
-        7.3/Ondrej) echo "7.3.33-40" ;;                # backport from 8.2.36
-        7.2/Ondrej) echo "7.2.34-69" ;;                # backport from 8.2.36
-        7.1/Ondrej) echo "7.1.33-84" ;;                # backport from 8.2.36
-        7.0/Ondrej) echo "7.0.33-96" ;;                # backport from 8.2.36
-        5.6/Ondrej) echo "5.6.40-108" ;;               # backport from 8.2.36
+        *) ;;
     esac
 }
 
+# Does the apt candidate of php<MM>-common name the CVEs in its changelog?
 # Sets FIXED to yes / no / unknown (no network, or a repo without changelogs
 # such as a PPA). Not called in $(...) so the cache survives.
 declare -A CL_CACHE=()
@@ -137,7 +141,7 @@ candidate_has_fix() {
         # changelogs.ubuntu.com often lags new security uploads by hours.
         if ! out=$(timeout 25 apt-get changelog "php${mm}-common" 2>/dev/null); then
             CL_CACHE[$mm]="unknown"
-        elif echo "$out" | grep -qE "$NOV_CVE_RE"; then CL_CACHE[$mm]="yes"
+        elif echo "$out" | grep -qE "$DEC_CVE_RE"; then CL_CACHE[$mm]="yes"
         else CL_CACHE[$mm]="no"
         fi
     fi
@@ -188,7 +192,7 @@ ini_scan_dirs() {
 }
 
 do_mitigate() {
-    echo -e "${BOLD}--- Applying stopgap: upload progress off, exception args hidden ---${NC}"
+    echo -e "${BOLD}--- Applying stopgap: upload progress off, exception args hidden, JIT off ---${NC}"
     local dirs d bin
     dirs=$(ini_scan_dirs)
     if [ -z "$dirs" ]; then
@@ -198,14 +202,17 @@ do_mitigate() {
     echo "  Will write ${DROPIN} into:"; echo "$dirs" | sed 's/^/    /'
     confirm "  Proceed?" || { echo "  Skipped."; echo; return; }
     for d in $dirs; do
-        # Per the php.net advisories (CVE-2026-109619 in October, the November round).
-        # fatal_error_backtraces only exists on PHP 8.5+; older versions silently ignore it.
+        # Per the php.net advisories (CVE-2026-109619 in October, the November round,
+        # CVE-2026-150691 in December). fatal_error_backtraces only exists on PHP 8.5+;
+        # opcache.jit on 8.0+ (where 8.4+ already defaults to disable). Older versions
+        # silently ignore what they don't know.
         printf '%s\n' \
             "; PHP security stopgap (${CVES}) — remove once PHP is patched:" \
             ";   sudo $(readlink -f "$0") --unmitigate" \
             "session.upload_progress.enabled = Off" \
             "zend.exception_ignore_args = On" \
-            "fatal_error_backtraces = Off" > "$d/$DROPIN"
+            "fatal_error_backtraces = Off" \
+            "opcache.jit = disable" > "$d/$DROPIN"
         echo -e "  ${GREEN}wrote $d/$DROPIN${NC}"
     done
     for bin in "${BINS[@]}"; do
@@ -215,10 +222,11 @@ do_mitigate() {
     done
     # Advisory says restart every worker — a reload is not enough
     bounce_php restart
-    echo -e "  ${YELLOW}Note: this only reduces exposure (CVE-2026-109619, CVE-2026-115560 and others);"
-    echo -e "  the rest stay open until PHP is upgraded. Web-server and FPM-pool stopgaps (FastCGI"
-    echo -e "  connection reuse, catch_workers_output) are listed under 'November risk factors' —"
-    echo -e "  change those by hand. Upload progress bars stop updating while this is on.${NC}\n"
+    echo -e "  ${YELLOW}Note: this only reduces exposure (CVE-2026-109619, CVE-2026-115560, CVE-2026-150691"
+    echo -e "  and others); the rest stay open until PHP is upgraded. Web-server, FPM-pool and app"
+    echo -e "  stopgaps (FastCGI connection reuse, catch_workers_output, mod_php, the FPM status page,"
+    echo -e "  legacy charsets) are listed under 'Risk factors' — change those by hand. Upload progress"
+    echo -e "  bars stop updating while this is on; CPU-heavy code may run slower without the JIT.${NC}\n"
 }
 
 do_unmitigate() {
@@ -261,8 +269,8 @@ do_upgrade() {
     fi
     if [ -z "$upgradable" ]; then
         echo -e "  ${YELLOW}No PHP updates available from your apt sources yet.${NC}"
-        echo "  Upstream fixed 8.2.36 / 8.3.37 / 8.4.28 / 8.5.13 on 2026-11-19; distro and Ondrej"
-        echo "  builds can lag by hours. Re-run --upgrade later."
+        echo "  Upstream fixed 8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1 on 2026-12-17; distro and"
+        echo "  Ondrej builds can lag by hours or days. Re-run --upgrade later."
         echo "  Until then consider: sudo $(readlink -f "$0") --mitigate"
         echo
         return
@@ -349,7 +357,7 @@ for bin in "${BINS[@]}"; do
 
     # Backport? The package changelog names the CVEs: Debian/Ubuntu (Ubuntu,
     # Ondrej, pfb-repo, pbb-repo) or RPM (cPanel ea-php, CentOS/RHEL, Remi, CloudLinux).
-    # BACKPORT = nov (has November's fixes), oct (October's only) or no
+    # BACKPORT = dec (has December's fixes), nov (November's), oct (October's only) or no
     BACKPORT="no"; CLTXT=""
     CL="/usr/share/doc/php${MM}-common/changelog.Debian.gz"
     if [ -f "$CL" ]; then
@@ -357,7 +365,8 @@ for bin in "${BINS[@]}"; do
     elif command -v rpm >/dev/null 2>&1 && owner=$(rpm -qf "$bin" 2>/dev/null); then
         CLTXT=$(rpm -q --changelog "$owner" 2>/dev/null)
     fi
-    if grep -qE "$NOV_CVE_RE" <<<"$CLTXT"; then BACKPORT="nov"
+    if grep -qE "$DEC_CVE_RE" <<<"$CLTXT"; then BACKPORT="dec"
+    elif grep -qE "$NOV_CVE_RE" <<<"$CLTXT"; then BACKPORT="nov"
     elif grep -qE "$OCT_CVE_RE" <<<"$CLTXT"; then BACKPORT="oct"
     fi
 
@@ -366,16 +375,20 @@ for bin in "${BINS[@]}"; do
         8.3) LAST="$LAST_VULN_8_3" ;;
         8.4) LAST="$LAST_VULN_8_4" ;;
         8.5) LAST="$LAST_VULN_8_5" ;;
+        8.6) LAST="$LAST_VULN_8_6" ;;
         *)   LAST="" ;;
     esac
 
     if [ -n "$LAST" ] && ! ver_le "$VER" "$LAST"; then
         STATE="PATCHED (upstream fix)"; COLOR="$GREEN"
-    elif [ "$BACKPORT" = "nov" ]; then
+    elif [ "$BACKPORT" = "dec" ]; then
         STATE="PATCHED (distro backport)"; COLOR="$GREEN"
-    elif [ "$BACKPORT" = "oct" ] || { [ -n "$LAST" ] && [ "$VER" = "$LAST" ]; }; then
-        # e.g. 8.2.35, or Ondrej's 8.1.34-9: has October's fix, not November's
-        STATE="VULNERABLE — October fix only, November's missing"; COLOR="$RED"; ANY_VULN="yes"
+    elif [ "$BACKPORT" = "nov" ] || { [ -n "$LAST" ] && [ "$VER" = "$LAST" ]; }; then
+        # e.g. 8.5.13, or Ubuntu's 8.3.6-0ubuntu0.24.04.14: November's fixes, not December's
+        STATE="VULNERABLE — November fixes only, December's missing"; COLOR="$RED"; ANY_VULN="yes"
+    elif [ "$BACKPORT" = "oct" ]; then
+        # e.g. Ondrej's 8.1.34-9: October's fix only
+        STATE="VULNERABLE — October fix only, November's and December's missing"; COLOR="$RED"; ANY_VULN="yes"
     elif [ -n "$LAST" ]; then
         STATE="VULNERABLE (<= $LAST)"; COLOR="$RED"; ANY_VULN="yes"
     elif ver_le "$MM" "8.1"; then
@@ -449,9 +462,13 @@ WEBOVR=$(find /var/www /home /srv -maxdepth 5 \( -name .user.ini -o -name .htacc
 [ -z "$OVR$WEBOVR" ] && echo "  None — every build uses its php.ini default (shown above)."
 echo
 
-# ── 5. November risk factors: setups that make the new bugs easy to hit ─
-echo -e "${BOLD}--- November risk factors ---${NC}"
-RISKS=""
+# ── 5. Risk factors: setups that make November's and December's bugs easy to hit ─
+echo -e "${BOLD}--- Risk factors ---${NC}"
+RISKS=""; NOTES=""
+# PHP that answers web requests (FPM, CGI, LiteSpeed), not the CLI
+is_web_bin() { case "${1##*/}" in *fpm*|*cgi*|lsphp*) return 0 ;; esac; return 1; }
+# Last value of a phpinfo() line, e.g. "opcache.jit => tracing => tracing" -> tracing
+ini_of() { "$1" -i 2>/dev/null | grep -m1 "^$2 =>" | awk '{print $NF}'; }
 # CVE-2026-129289: one request can run code when the web server reuses FastCGI
 # connections. Both settings are off by default.
 KEEPCONN=$(grep -rsnE '^[^#]*fastcgi_keep_conn[[:space:]]+on' \
@@ -494,7 +511,102 @@ if [ -n "$SERIAL" ]; then
     echo "$SERIAL" | sed 's/^/    /'
     echo "    → give each app its own session.save_path, or one serializer everywhere"
 fi
-[ -z "$RISKS" ] && echo "  None found: no FastCGI reuse, no 8.5 without php.ini, no catch_workers_output, no serializer changes."
+# CVE-2026-150630 / CVE-2026-151113: memory corruption and use-after-free in the
+# Apache module (mod_php) itself. PHP-FPM behind Apache or nginx is not affected.
+if [ -n "$MODPHP" ]; then
+    RISKS+="mod_php "
+    echo -e "  ${RED}Apache runs PHP as a module (CVE-2026-150630 / CVE-2026-151113):${NC}"
+    echo "$MODPHP" | sed 's/^/    /'
+    echo "    → upgrade PHP; or move the sites to PHP-FPM (a2dismod php*; a2enmod proxy_fcgi; a2enconf php*-fpm)"
+fi
+# CVE-2026-150691: JIT memory corruption. JIT is on when opcache.jit is not
+# disable/off/0 and the buffer is not 0 (8.4+ defaults: jit=disable, buffer=64M;
+# 8.0–8.3: jit=tracing, buffer=0 — so off by default on every branch).
+JITON=""
+for bin in "${BINS[@]}"; do
+    is_web_bin "$bin" || continue
+    jit=$(ini_of "$bin" opcache.jit); buf=$(ini_of "$bin" opcache.jit_buffer_size)
+    [ "$(ini_of "$bin" opcache.enable)" = "On" ] || continue
+    case "${jit,,}" in ""|disable|off|0|no|false) continue ;; esac
+    [[ "${buf:-0}" =~ ^0+[KkMmGg]?$ ]] && continue
+    JITON+="$bin (opcache.jit=$jit, buffer $buf) "
+done
+if [ -n "$JITON" ]; then
+    RISKS+="jit "
+    echo -e "  ${RED}OPcache JIT is on (CVE-2026-150691):${NC} ${JITON% }"
+    echo "    → until patched: sudo $(readlink -f "$0") --mitigate   (sets opcache.jit = disable)"
+fi
+# CVE-2026-150185: shell escaping can hang requests on thread-safe (ZTS) builds
+ZTS=""
+for bin in "${BINS[@]}"; do
+    is_web_bin "$bin" || continue
+    [ "$(ini_of "$bin" 'Thread Safety')" = "enabled" ] && ZTS+="$bin "
+done
+if [ -n "$ZTS" ]; then
+    RISKS+="zts "
+    echo -e "  ${YELLOW}Thread-safe (ZTS) PHP serves web requests (CVE-2026-150185, if the app shells out):${NC} ${ZTS% }"
+fi
+# CVE-2026-150387: XSS in the sample status page PHP ships (fpm/status.html),
+# which shows FPM's status values as HTML. Only a problem if it is served.
+STATUSPATH=$(grep -rsnE '^[[:space:]]*pm\.status_path[[:space:]]*=' \
+        /etc/php/*/fpm /etc/php-fpm.conf /etc/php-fpm.d /usr/local/etc/php-fpm.conf /usr/local/etc/php-fpm.d \
+        /opt/cpanel/ea-php*/root/etc/php-fpm.d /etc/opt/remi/php*/php-fpm.d 2>/dev/null)
+SAMPLEPAGE=$(grep -rsnE '^[^#]*fpm/status\.html' /etc/nginx /etc/apache2 /etc/httpd \
+        /usr/local/nginx/conf /usr/local/apache/conf 2>/dev/null)
+# Web roots: the usual ones plus /opt/www (our app base). uploads/ folders are
+# skipped: they can be large (or on NFS) and hold no code.
+WEBROOTS="/var/www /srv /home /opt/www"
+SAMPLEPAGE+=$(find $WEBROOTS -maxdepth 6 -type d -name uploads -prune -o \
+        -type f -name status.html -size -64k -exec grep -lis 'fpm' {} + 2>/dev/null | head -10)
+if [ -n "$SAMPLEPAGE" ]; then
+    RISKS+="fpm-status-page "
+    echo -e "  ${RED}PHP-FPM's sample status page looks served (CVE-2026-150387: XSS):${NC}"
+    echo "$SAMPLEPAGE" | sed '/^$/d; s/^/    /'
+    echo "    → remove it from the web root / web-server config until PHP is patched"
+elif [ -n "$STATUSPATH" ]; then
+    NOTES+="fpm-status-path "
+    echo -e "  ${YELLOW}Note:${NC} the FPM status page is on (pm.status_path); its sample HTML page"
+    echo "    (CVE-2026-150387) was not found in a web root or web-server config:"
+    echo "$STATUSPATH" | sed 's/^/    /'
+fi
+# CVE-2026-151070 (SQL injection when MySQL talks gb18030) and CVE-2026-128988
+# (shell escaping after setlocale() to a legacy multibyte charset; PHP 8+ does
+# not take the locale from the environment). Searches app code, not vendor/.
+MYCS=$(grep -rsniE '^[^#;]*gb18030' /etc/mysql /etc/my.cnf /etc/my.cnf.d 2>/dev/null)
+LEGACY=$(nice -n 10 timeout 60 grep -rlsiE --include='*.php' --include='.env' --include='*.env' \
+        --exclude-dir=vendor --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=uploads \
+        -e 'gb18030' \
+        -e 'setlocale[[:space:]]*\([^)]*(gbk|gb2312|gb18030|big5|sjis|shift_jis|cp93[26]|cp949|cp950|euc-?(jp|kr|cn))' \
+        $WEBROOTS 2>/dev/null)
+LRC=$?
+if [ -n "$MYCS$LEGACY" ]; then
+    RISKS+="legacy-charset "
+    echo -e "  ${YELLOW}Legacy multibyte charset in use (CVE-2026-151070 for MySQL gb18030; CVE-2026-128988 with shell calls):${NC}"
+    [ -n "$MYCS" ] && echo "$MYCS" | sed 's/^/    MySQL config: /'
+    [ -n "$LEGACY" ] && echo "$LEGACY" | head -10 | sed 's/^/    app: /'
+    [ "$(echo "$LEGACY" | grep -c .)" -gt 10 ] && echo "    … and $(( $(echo "$LEGACY" | grep -c .) - 10 )) more"
+    echo "    → use utf8mb4 for the MySQL connection; avoid setlocale() to these charsets before escapeshellarg()"
+fi
+[ "$LRC" -eq 124 ] && echo -e "  ${YELLOW}Note:${NC} the app-code search for legacy charsets stopped after 60s — partial result."
+# CVE-2024-8928: upload temp files of aborted requests are left behind and can
+# fill the disk. PHP names them php + 6 characters; FPM under systemd keeps them
+# in its private /tmp (/tmp/systemd-private-*/tmp).
+TMPDIRS="/tmp /var/tmp"
+for bin in "${BINS[@]}"; do
+    is_web_bin "$bin" || continue
+    d=$(ini_of "$bin" upload_tmp_dir)
+    [[ "$d" == /* ]] && [ -d "$d" ] && TMPDIRS+=" $d"
+done
+read -r TMPN TMPB < <(find $TMPDIRS -maxdepth 4 -type f -name 'php??????' -mmin +60 -printf '%s\n' 2>/dev/null \
+        | awk '{n++; s+=$1} END {print n+0, s+0}')
+if [ "${TMPN:-0}" -gt 0 ]; then
+    NOTES+="tmp-leftovers "
+    echo -e "  ${YELLOW}Note:${NC} ${TMPN} PHP upload temp file(s) older than an hour, $(( TMPB / 1048576 )) MB"
+    echo "    (CVE-2024-8928 leaves these behind until PHP is patched; watch the disk):"
+    echo "      sudo find $TMPDIRS -maxdepth 4 -type f -name 'php??????' -mmin +60 -ls | head"
+fi
+[ -z "$RISKS$NOTES" ] && echo "  None found: no FastCGI reuse, no 8.5 without php.ini, no catch_workers_output, no serializer
+  changes, no mod_php, JIT off, no ZTS, no FPM sample status page, no legacy charsets, no PHP temp leftovers."
 echo
 
 # ── 6. Verdict ────────────────────────────────────────────────────────
@@ -560,7 +672,7 @@ if [ "$ANY_VULN" = "yes" ]; then
             echo "  •  Until upgraded, apply the stopgap (partial protection only):"
             echo "       sudo $SELF --mitigate"
         fi
-        [ -n "$RISKS" ] && echo -e "  ${RED}•  Fix the November risk factors above first${NC} (${RISKS% }) — they make these bugs easy to hit."
+        [ -n "$RISKS" ] && echo -e "  ${RED}•  Fix the risk factors above first${NC} (${RISKS% }) — they make these bugs easy to hit."
     fi
     RC=1
 elif [ "$ANY_UNKNOWN" = "yes" ]; then
